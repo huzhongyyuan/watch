@@ -1,0 +1,269 @@
+task: fit
+exp_name: mixedbidir_accelpilot_v2_4gpu
+data_name: watch_mixed_v3_1_b1b2
+output_dir: outputs/watch_mixed_v3_1_b1b2/mixedbidir_accelpilot_v2_4gpu
+ckpt_path: null
+resume_mode: null
+seed: 42
+pl_trainer:
+  devices: 4
+  num_sanity_val_steps: 0
+  precision: 32
+  inference_mode: false
+  log_every_n_steps: 50
+  gradient_clip_val: 0.1
+  max_epochs: 500
+  check_val_every_n_epoch: 10
+  strategy: ddp_find_unused_parameters_true
+logger:
+  _target_: pytorch_lightning.loggers.TensorBoardLogger
+  save_dir: outputs/watch_mixed_v3_1_b1b2/mixedbidir_accelpilot_v2_4gpu
+  name: ''
+  version: tb
+data:
+  _target_: core.datamodule.mocap_trainX_testY.DataModule
+  dataset_opts:
+    train:
+      pure_motion_amass:
+        _target_: core.dataset.pure_motion.amass.AmassDataset
+        cam_augmentation: v11
+      imgfeat_bedlam:
+        _target_: core.dataset.bedlam.bedlam.BedlamDatasetV2
+      imgfeat_bedlam2:
+        _target_: core.dataset.bedlam.bedlam2.Bedlam2Dataset
+        root: inputs/BEDLAM2/hmr4d_support
+      imgfeat_h36m:
+        _target_: core.dataset.h36m.h36m.H36mSmplDataset
+      imgfeat_3dpw:
+        _target_: core.dataset.threedpw.threedpw_motion_train.ThreedpwSmplDataset
+    val:
+      emdb1:
+        _target_: core.dataset.emdb.emdb_motion_test.EmdbSmplFullSeqDataset
+        split: 1
+        flip_test: true
+      emdb2:
+        _target_: core.dataset.emdb.emdb_motion_test.EmdbSmplFullSeqDataset
+        split: 2
+        flip_test: true
+      rich:
+        _target_: core.dataset.rich.rich_motion_test.RichSmplFullSeqDataset
+        vid_presets: null
+      3dpw:
+        _target_: core.dataset.threedpw.threedpw_motion_test.ThreedpwSmplFullSeqDataset
+        flip_test: true
+  loader_opts:
+    train:
+      batch_size: 64
+      num_workers: 4
+    val:
+      batch_size: 1
+      num_workers: 0
+  limit_each_trainset: null
+model:
+  _target_: core.model.watch.watch_pl.WatchPL
+  pipeline:
+    _target_: core.model.watch.pipeline.watch_pipeline.Pipeline
+    args_denoiser3d:
+      _target_: core.network.watch.relative_transformer.NetworkEncoderRoPE
+      max_len: 120
+      cliffcam_dim: 3
+      cam_angvel_dim: 6
+      cam_traj_dim: 3
+      imgseq_dim: 1024
+      latent_dim: 512
+      num_layers: 12
+      num_heads: 8
+      mlp_ratio: 4.0
+      dim_hmr: 142
+      dim_weak_cam: 3
+      dim_cam_move: 15
+      dim_human_move: 15
+      dim_static_conf: 6
+      dropout: 0.1
+      avgbeta: true
+    args:
+      endecoder_opt:
+        _target_: core.model.watch.utils.endecoder.EnDecoder
+        s_name_hmr: MM_V3_AMASS_LOCAL_BEDLAM_HMR
+        s_name_human: MM_V3_AMASS_HUMAN_MOVE
+        s_name_cam: MM_V3_AMASS_CAM_MOVE
+        noise_pose_k: 10
+      normalize_cam_angvel: true
+      bidirectional_rollout:
+        enabled: true
+        in_dim: 512
+        hidden_dim: 256
+      weights:
+        cr_j3d: 500.0
+        transl_c: 1.0
+        cr_verts: 500.0
+        j2d: 1000.0
+        verts2d: 1000.0
+        transl_w_human: 1.0
+        transl_w_cam: 1.0
+        transl_infer_human_cam: 0.0
+        static_conf_bce: 1.0
+        smooth_accel_camcoord: 30.0
+        smooth_accel_huber_delta: 0.02
+      static_conf:
+        vel_thr: 0.15
+  optimizer:
+    _target_: torch.optim.adamw.AdamW
+    _partial_: true
+    lr: 0.0002
+  scheduler_cfg:
+    scheduler:
+      _target_: torch.optim.lr_scheduler.MultiStepLR
+      milestones:
+      - 200
+      - 350
+      gamma: 0.5
+    interval: epoch
+    frequency: 1
+  ignored_weights_prefix:
+  - smplx
+  - pipeline.encoder
+  ablation_mask: null
+  postproc_version: 1
+callbacks:
+  simple_ckpt_saver:
+    _target_: core.utils.callbacks.simple_ckpt_saver.SimpleCkptSaver
+    output_dir: outputs/watch_mixed_v3_1_b1b2/mixedbidir_accelpilot_v2_4gpu/checkpoints/
+    filename: e{epoch:03d}-s{step:06d}.ckpt
+    save_top_k: 100
+    every_n_epochs: 10
+    save_last: null
+    save_weights_only: true
+  prog_bar:
+    _target_: core.utils.callbacks.prog_bar.ProgressReporter
+    log_every_percent: 0.1
+    exp_name: mixedbidir_accelpilot_v2_4gpu
+    data_name: watch_mixed_v3_1_b1b2
+  train_speed_timer:
+    _target_: core.utils.callbacks.train_speed_timer.TrainSpeedTimer
+    N_avg: 5
+  lr_monitor:
+    _target_: pytorch_lightning.callbacks.lr_monitor.LearningRateMonitor
+  metric_emdb1:
+    _target_: core.model.watch.callbacks.metric_emdb.MetricMocap
+    emdb_split: 1
+  metric_emdb2:
+    _target_: core.model.watch.callbacks.metric_emdb.MetricMocap
+    emdb_split: 2
+  metric_rich:
+    _target_: core.model.watch.callbacks.metric_rich.MetricMocap
+  metric_3dpw:
+    _target_: core.model.watch.callbacks.metric_3dpw.MetricMocap
+network:
+  _target_: core.network.watch.relative_transformer.NetworkEncoderRoPE
+  max_len: 120
+  cliffcam_dim: 3
+  cam_angvel_dim: 6
+  cam_traj_dim: 3
+  imgseq_dim: 1024
+  latent_dim: 512
+  num_layers: 12
+  num_heads: 8
+  mlp_ratio: 4.0
+  dim_hmr: 142
+  dim_weak_cam: 3
+  dim_cam_move: 15
+  dim_human_move: 15
+  dim_static_conf: 6
+  dropout: 0.1
+  avgbeta: true
+optimizer:
+  _target_: torch.optim.adamw.AdamW
+  _partial_: true
+  lr: 0.0002
+scheduler_cfg:
+  scheduler:
+    _target_: torch.optim.lr_scheduler.MultiStepLR
+    milestones:
+    - 200
+    - 350
+    gamma: 0.5
+  interval: epoch
+  frequency: 1
+train_datasets:
+  pure_motion_amass:
+    _target_: core.dataset.pure_motion.amass.AmassDataset
+    cam_augmentation: v11
+  imgfeat_bedlam:
+    _target_: core.dataset.bedlam.bedlam.BedlamDatasetV2
+  imgfeat_bedlam2:
+    _target_: core.dataset.bedlam.bedlam2.Bedlam2Dataset
+    root: inputs/BEDLAM2/hmr4d_support
+  imgfeat_h36m:
+    _target_: core.dataset.h36m.h36m.H36mSmplDataset
+  imgfeat_3dpw:
+    _target_: core.dataset.threedpw.threedpw_motion_train.ThreedpwSmplDataset
+test_datasets:
+  emdb1:
+    _target_: core.dataset.emdb.emdb_motion_test.EmdbSmplFullSeqDataset
+    split: 1
+    flip_test: true
+  emdb2:
+    _target_: core.dataset.emdb.emdb_motion_test.EmdbSmplFullSeqDataset
+    split: 2
+    flip_test: true
+  rich:
+    _target_: core.dataset.rich.rich_motion_test.RichSmplFullSeqDataset
+    vid_presets: null
+  3dpw:
+    _target_: core.dataset.threedpw.threedpw_motion_test.ThreedpwSmplFullSeqDataset
+    flip_test: true
+endecoder:
+  _target_: core.model.watch.utils.endecoder.EnDecoder
+  s_name_hmr: MM_V3_AMASS_LOCAL_BEDLAM_HMR
+  s_name_human: MM_V3_AMASS_HUMAN_MOVE
+  s_name_cam: MM_V3_AMASS_CAM_MOVE
+  noise_pose_k: 10
+exp_name_base: mixed
+exp_name_var: bidir_accelpilot_v2_4gpu
+pipeline_watch:
+  _target_: core.model.watch.pipeline.watch_pipeline.Pipeline
+  args_denoiser3d:
+    _target_: core.network.watch.relative_transformer.NetworkEncoderRoPE
+    max_len: 120
+    cliffcam_dim: 3
+    cam_angvel_dim: 6
+    cam_traj_dim: 3
+    imgseq_dim: 1024
+    latent_dim: 512
+    num_layers: 12
+    num_heads: 8
+    mlp_ratio: 4.0
+    dim_hmr: 142
+    dim_weak_cam: 3
+    dim_cam_move: 15
+    dim_human_move: 15
+    dim_static_conf: 6
+    dropout: 0.1
+    avgbeta: true
+  args:
+    endecoder_opt:
+      _target_: core.model.watch.utils.endecoder.EnDecoder
+      s_name_hmr: MM_V3_AMASS_LOCAL_BEDLAM_HMR
+      s_name_human: MM_V3_AMASS_HUMAN_MOVE
+      s_name_cam: MM_V3_AMASS_CAM_MOVE
+      noise_pose_k: 10
+    normalize_cam_angvel: true
+    bidirectional_rollout:
+      enabled: true
+      in_dim: 512
+      hidden_dim: 256
+    weights:
+      cr_j3d: 500.0
+      transl_c: 1.0
+      cr_verts: 500.0
+      j2d: 1000.0
+      verts2d: 1000.0
+      transl_w_human: 1.0
+      transl_w_cam: 1.0
+      transl_infer_human_cam: 0.0
+      static_conf_bce: 1.0
+      smooth_accel_camcoord: 30.0
+      smooth_accel_huber_delta: 0.02
+    static_conf:
+      vel_thr: 0.15

@@ -1,0 +1,15 @@
+WATCH contains code derived from or adapted from third-party research projects.
+
+GVHMR
+  Project: World-Grounded Human Motion Recovery via Gravity-View Coordinates
+  Upstream: https://github.com/zju3dv/GVHMR
+  The upstream license permits educational, research, and non-profit use and
+  requires attribution, open-source modifications, and non-commercial use.
+  A verbatim copy is in LICENSES/GVHMR-LICENSE.txt. This repository is
+  distributed under the same non-commercial academic research terms in LICENSE.
+
+Other dependencies and assets
+  HMR2.0 / 4D-Humans, ViTPose-Pytorch, YOLO/Ultralytics, DPVO, PyTorch3D,
+  SMPL/SMPL-X, AMASS, BEDLAM/BEDLAM2, H36M, 3DPW, EMDB, and RICH retain their
+  own licenses and terms. Dataset files, body models, and third-party weights
+  are not distributed in this repository.
